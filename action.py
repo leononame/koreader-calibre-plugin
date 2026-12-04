@@ -501,16 +501,20 @@ class KoreaderAction(InterfaceAction):
         """
         if not isinstance(sidecar_contents, dict):
             return None
-        stats = sidecar_contents.get('stats', {})
-        identifiers_str = stats.get('identifiers', '')
-        if not identifiers_str:
-            return None
+        # KOReader may write the identifiers to 'stats', 'doc_props', or both
+        for section in ('stats', 'doc_props'):
+            props = sidecar_contents.get(section) or {}
+            if not isinstance(props, dict):
+                continue
+            identifiers_str = props.get('identifiers') or ''
+            if not isinstance(identifiers_str, str):
+                continue
 
-        # KOReader uses both space and \ as separators in some versions
-        parts = re.split(r'[\s\\]+', identifiers_str)
-        for part in parts:
-            if part.startswith('calibre:'):
-                return part.replace('calibre:', '').strip()
+            # KOReader uses both space and \ as separators in some versions
+            parts = re.split(r'[\s\\]+', identifiers_str)
+            for part in parts:
+                if part.startswith('calibre:'):
+                    return part.replace('calibre:', '').strip()
         return None
 
     def update_metadata(self, uuid, db, keys_values_to_update):
@@ -1285,8 +1289,10 @@ class KoreaderAction(InterfaceAction):
                         # Leo start: try to match by title if uuid was not found
                         book_by_title_id = book_by_title
                         if book_id is not None:
-                            if book_by_title_id != book_id:
-                                status = f"book id {book_by_title} does not match uuid id {book_id_by_uuid}"
+                            # Only a title that points to a different book is a
+                            # conflict; a title not found in the library is not
+                            if book_by_title_id is not None and book_by_title_id != book_id:
+                                status = f"book id {book_by_title} does not match uuid id {book_id}"
                                 append_results(results, search, status,
                                             book_uuid, sidecar_path)
                                 num_skip += 1
@@ -1301,7 +1307,8 @@ class KoreaderAction(InterfaceAction):
                         metadata = db.get_metadata(book_id)
 
                         # Leos start: if matched by title, get uuid from metadata
-                        if book_uuid is None:
+                        # (the device uuid is missing or not in the library)
+                        if book_uuid is None or book_matched_by_title:
                             book_uuid = metadata.get('uuid')
                         # Leo end
 
